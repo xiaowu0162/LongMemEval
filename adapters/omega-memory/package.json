@@ -3,13 +3,13 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "Minimal LongMemEval adapter using default @future-agi/omega-memory and @future-agi/omega-core.",
+  "description": "Minimal LongMemEval evaluation adapter (self-reported) for @future-agi/omega-memory and @future-agi/omega-core.",
   "scripts": {
     "eval": "node ./run_omega_longmemeval.mjs"
   },
   "dependencies": {
-    "@future-agi/omega-core": "^1.7.0",
-    "@future-agi/omega-memory": "^1.7.0"
+    "@future-agi/omega-core": "1.9.0",
+    "@future-agi/omega-memory": "1.9.0"
   },
   "engines": {
     "node": ">=20.0.0"

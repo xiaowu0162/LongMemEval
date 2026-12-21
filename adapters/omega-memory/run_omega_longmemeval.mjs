@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Official LongMemEval adapter for default @future-agi/omega-memory + @future-agi/omega-core.
+ * Omega Memory evaluation adapter (self-reported) for @future-agi/omega-memory + @future-agi/omega-core.
  *
  * Uses zero custom retrieval flags or benchmark-specific heuristics:
  *   - InMemoryMemoryStore({ embedder })
