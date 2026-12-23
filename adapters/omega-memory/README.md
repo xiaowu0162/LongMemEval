@@ -1,39 +1,59 @@
 # Omega Memory (`@future-agi/omega-memory`) LongMemEval Evaluation Adapter (Self-Reported)
 
-Minimal evaluation adapter for running [`@future-agi/omega-memory`](https://www.npmjs.com/package/@future-agi/omega-memory) + [`@future-agi/omega-core`](https://www.npmjs.com/package/@future-agi/omega-core) (exact pinned `1.9.0`) on [LongMemEval](https://github.com/xiaowu0162/LongMemEval).
+Unified evaluation adapter for running [`@future-agi/omega-memory`](https://www.npmjs.com/package/@future-agi/omega-memory) + [`@future-agi/omega-core`](https://www.npmjs.com/package/@future-agi/omega-core) (exact pinned `1.9.0`) and a same-model Hybrid-RAG baseline on [LongMemEval](https://github.com/xiaowu0162/LongMemEval).
 
-> **Provenance, Patch & Reproducibility Notice:**
-> - **Results tables stripped pending pinned direct-API rerun:** Earlier internal runs evaluated the private workspace build `future-agi/omega @ dc8b5dda` (`v1.6.0+50`, `packages/memory`, NOT the shipped npm package) plus a 5-file patch (`d81fe1b7`), used an external `selector_model` step not yet wired into `run_omega_longmemeval.mjs`, and routed `claude-opus-5-5` through local `CLIProxyAPI v8.0.67` (where wire capture confirmed default `auto` Claude OAuth cloaking prepends an `x-anthropic-billing-header` block, `"You are Claude Code, Anthropic's official CLI for Claude."`, and a `<system-reminder>` `currentDate` block). Any cost figures from proxy-routed runs are **list-price equivalents**, not direct vendor invoices.
-> - Reproducible benchmark scores will only be reported after wiring the selector into this adapter with exact pinned versions and running `VAL-400` on direct vendor APIs with a same-model baseline and public prediction/judge JSONLs.
+Requires **Node.js `>=22.18.0`** (as required by `@future-agi/omega-core@1.9.0`).
 
 ## Usage
 
+### Omega Memory (`--mode omega`)
+
 ```bash
-cd adapters/omega-memory && npm install && \
+cd adapters/omega-memory && npm ci && \
 OPENAI_API_KEY="$OPENAI_API_KEY" \
+OPENAI_BASE_URL="https://openrouter.ai/api/v1" \
+OPENAI_EMBEDDING_API_KEY="$OPENAI_API_KEY" \
+OPENAI_EMBEDDING_BASE_URL="https://openrouter.ai/api/v1" \
 node ./run_omega_longmemeval.mjs \
+  --mode omega \
   --data ../../data/longmemeval_s_cleaned.json \
   --out ./omega_lme_s_preds.jsonl \
-  --model claude-opus-5-5 \
-  --embedding-model text-embedding-3-small \
-  --concurrency 8
+  --model anthropic/claude-opus-5.6 \
+  --selector-model anthropic/claude-opus-5.6 \
+  --selector-timeout-ms 90000 \
+  --embedding-model openai/text-embedding-3-small \
+  --concurrency 5
 ```
 
-> Use `--base-url` (or `OPENAI_BASE_URL`) and `--embedding-base-url` (or `OPENAI_EMBEDDING_BASE_URL` / `OPENAI_EMBEDDING_API_KEY`) to target a direct OpenAI-compatible inference endpoint.
+### Same-Model Hybrid-RAG Baseline (`--mode hybrid-rag`)
+
+```bash
+OPENAI_API_KEY="$OPENAI_API_KEY" \
+OPENAI_BASE_URL="https://openrouter.ai/api/v1" \
+OPENAI_EMBEDDING_API_KEY="$OPENAI_API_KEY" \
+OPENAI_EMBEDDING_BASE_URL="https://openrouter.ai/api/v1" \
+node ./run_omega_longmemeval.mjs \
+  --mode hybrid-rag \
+  --data ../../data/longmemeval_s_cleaned.json \
+  --out ./hybrid_lme_s_preds.jsonl \
+  --model anthropic/claude-opus-5.6 \
+  --top-k 32 \
+  --embedding-model openai/text-embedding-3-small \
+  --concurrency 5
+```
 
 ## Evaluation
 
-Score the generated JSONL with LongMemEval's `gpt-4o-2024-08-06` judge:
+Score predictions with LongMemEval's official `gpt-4o-2024-08-06` prompt (`src/evaluation/evaluate_qa.py`), or via the included OpenAI-compatible wrapper (`eval_lme_openrouter.py`):
 
 ```bash
-cd ../../src/evaluation
-python3 evaluate_qa.py gpt-4o ../../adapters/omega-memory/omega_lme_s_preds.jsonl ../../data/longmemeval_s_cleaned.json
-python3 print_qa_metrics.py gpt-4o ../../adapters/omega-memory/omega_lme_s_preds.jsonl.log ../../data/longmemeval_s_cleaned.json
+OPENAI_API_KEY="$OPENROUTER_API_KEY" \
+python3 ./eval_lme_openrouter.py ./omega_lme_s_preds.jsonl ../../data/longmemeval_s_cleaned.json 16
 ```
 
-## Architecture Notes
+## Architecture & Provenance Notes
 
-- Ingests each LongMemEval history session verbatim via `ingestMemoryConversation` into `InMemoryMemoryStore({ embedder })`.
-- Runs the agent via `createOmega({ providers, memory: store, agents: [{ memory: { enabled: true, scopes: ["user"] } }] })` with `RUNTIME_DEFAULT_RECALL`.
-- Passes `currentDate` from `question_date` on `app.run(...)` so temporal reasoning resolves relative dates against the benchmark question date.
-- Checkpoints each completed question to JSONL so interrupted runs resume automatically.
+- **Omega arm (`--mode omega`):** Ingests each LongMemEval history session verbatim via `ingestMemoryConversation` into `InMemoryMemoryStore({ embedder, selector, writeGate: false })` with `createModelMemorySelector({ provider: selectorProvider, timeoutMs })`, then runs `createOmega({ providers, memory: store, agents: [{ memory: { enabled: true, scopes: ["user"] } }] })` with `currentDate` from `question_date`.
+- **Same-model Hybrid-RAG arm (`--mode hybrid-rag`):** Indexes the exact same turns using BM25 + dense cosine RRF over the same embedding model and feeds top-K turns to the same reader model.
+- **Provenance logging:** Every run logs installed `@future-agi/omega-memory` and `@future-agi/omega-core` versions, Node version, endpoint URLs, provider-returned `servedModels`, retries, `selectorFallbacks`, and per-question token/USD usage into `<out>.costs.jsonl`.
+- **Resumable checkpoints:** Completed questions are appended atomically to `<out>` so interrupted runs resume automatically.
